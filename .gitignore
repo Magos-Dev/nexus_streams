@@ -1,0 +1,11 @@
+# gerado pelo build
+build/
+.gradle/
+local.properties
+
+# o APK vai como arquivo da release no GitHub, não no código
+*.apk
+
+# editores
+.idea/
+*.iml
