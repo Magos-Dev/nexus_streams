@@ -117,8 +117,8 @@ export JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=C:/Windows/Temp"   # sem i
    Checa no máximo 1 vez por hora. O cliente sempre confirma a instalação com um toque.
 6. O nome do arquivo na release tem de ser exatamente `NexusStream.apk`.
 
-Estado: release 2 (tag v2) publicada em 04/12/2026 (barra de programa e menu novo). O atualizador ainda não foi
-testado num aparelho de verdade: a v1 instalada deve oferecer "Nova versão disponível" ao abrir.
+Estado: release 3 (tag v3) publicada em 04/12/2026 (corrige o download no Android 6 a 7.1.0). A v1 e a v2 não se atualizam
+sozinhas nesses aparelhos: instale a v3 à mão uma vez.
 
 ## Armadilhas já encontradas (não repita)
 
