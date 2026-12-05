@@ -4,7 +4,8 @@ App Android (celular, tablet e TV box) para assistir canais de TV ao vivo de um 
 O cliente digita só usuário e senha; o app carrega os canais sozinho.
 
 - Menu lateral fino que abre com o foco do controle remoto, do mouse ou do toque.
-- Canal abre em tela cheia; a lista de canais aparece na lateral para trocar.
+- Canal abre em tela cheia; o menu de categorias e canais aparece na lateral, meio transparente, para trocar.
+- Barra de baixo com o número, o nome, o programa no ar, o horário e o progresso (quando o painel tem guia).
 - Categorias, pesquisa, favoritos (segurar o canal) e últimos canais assistidos.
 - Abre sozinho quando o aparelho liga (precisa abrir o app uma vez depois de instalar).
 - Atualização pelo GitHub: o app mostra "Nova versão disponível" e instala com um toque.
@@ -44,6 +45,7 @@ O repositório do atualizador é definido em `Updater.java` (constante `REPO`).
 - `MainActivity`: tela única (menu lateral, categorias, grade de canais, tela cheia, últimos canais).
 - `Base`: login, player (ExoPlayer) e ajudantes de desenho.
 - `M3u`: carrega os canais pela API do painel Xtream (ou de uma playlist M3U comum).
+- `Epg`: lê do painel o programa que está no ar no canal.
 - `Updater`: consulta a release mais recente e baixa o APK.
 - `App` e `CrashActivity`: mostram o motivo de uma queda do app numa tela própria (aparelho de TV quase nunca tem adb).
 - `BootReceiver`: abre o app ao ligar o aparelho.

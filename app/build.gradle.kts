@@ -3,7 +3,7 @@ plugins {
 }
 
 // Número da versão. Tag da release no GitHub = este número (tag v1 = release 1). Aumentar a cada APK novo.
-val release = 1
+val release = 2
 
 android {
     namespace = "com.nexusstream.app"

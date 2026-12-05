@@ -46,10 +46,14 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -64,7 +68,7 @@ public class MainActivity extends Base {
             R.drawable.ic_trophy, R.drawable.ic_star, R.drawable.ic_settings};
     // Aba de cada item do menu (índice em TABS). -2 = conta.
     private static final int[] MENU_TAB = {0, 1, 2, 3, FAV_TAB, -2};
-    private static final int RAIL = 64, RAIL_OPEN = 240, PANEL = 340;  // larguras em dp
+    private static final int RAIL = 64, RAIL_OPEN = 240, CATS = 170, PANEL = 510;  // larguras em dp
     private static final int PURPLE = 0xFFA78BFA;
 
     private final List<Channel> all = new ArrayList<>();
@@ -75,20 +79,29 @@ public class MainActivity extends Base {
     private final List<LinearLayout> menuRows = new ArrayList<>();
     private final List<TextView> railLabels = new ArrayList<>();
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final Runnable hideOsd = () -> this.osd.setVisibility(View.GONE);
+    // Com o menu aberto a barra de baixo fica na tela: ela só some depois que o menu fecha.
+    private final Runnable hideOsd = () -> { if (!this.panelOpen) this.osd.setVisibility(View.GONE); };
 
     private int tab;
     private String category;            // null = todas as categorias da aba
     private Channel current;
     private boolean full, panelOpen, railOpen;
-    private List<Channel> panelList = shown;   // canais mostrados na lista lateral da tela cheia
+    private List<Channel> panelList = new ArrayList<>();   // canais da categoria aberta no menu da tela cheia
+    private String panelCat;                               // categoria do menu da tela cheia (null = todas)
+    private Epg curEpg;                                    // programa no ar do canal que está tocando
+    private final Map<Channel, Integer> number = new HashMap<>();   // número de cada canal (posição na lista)
+    private final List<LinearLayout> panelCatRows = new ArrayList<>();
+    private final List<String> panelCatKeys = new ArrayList<>();
+    private LinearLayout panelCats;
+    private ScrollView panelCatScroll;
+    private TextView panelTitle, panelCount;
 
     private ExoPlayer player;
     private PlayerView playerView;
     private final List<String> recents = new ArrayList<>();   // URLs dos últimos canais, o mais novo primeiro
-    private LinearLayout content, headerSection, cardRow, recentSection, recentRow;
-    private View rail, fs, panel;
-    private TextView osd, listLabel;
+    private LinearLayout content, headerSection, cardRow, recentSection, recentRow, osd, osdProg;
+    private View rail, fs, panel, osdFill, osdRest;
+    private TextView listLabel, osdNum, osdName, osdTitle, osdTime;
     private EditText search;
     private RecyclerView list, plist;
     private Adapter adapter;
@@ -282,7 +295,9 @@ public class MainActivity extends Base {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setVerticalScrollBarEnabled(false);
-        sv.setBackgroundColor(0xFF070E1C);
+        // Meio transparente: firme onde ficam os textos, e some aos poucos na borda para mostrar o conteúdo por trás.
+        sv.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xF5070E1C, 0xEE070E1C, 0x99070E1C}));
         sv.addView(d, new ViewGroup.LayoutParams(-1, -2));
         return sv;
     }
@@ -383,38 +398,132 @@ public class MainActivity extends Base {
         tap.setOnClickListener(v -> showPanel(!panelOpen));
         f.addView(tap, new FrameLayout.LayoutParams(-1, -1));
 
-        osd = tv("", 18, Color.WHITE, true);
-        osd.setBackground(rounded(0xAA000000, 10, 0, 0));
-        osd.setPadding(dp(16), dp(8), dp(16), dp(8));
-        osd.setVisibility(View.GONE);
-        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.TOP);
-        op.setMargins(dp(24), dp(24), 0, 0);
-        f.addView(osd, op);
-
         panel = buildPanel();
         panel.setTranslationX(-dp(PANEL));
         f.addView(panel, new FrameLayout.LayoutParams(dp(PANEL), -1, Gravity.START));
+
+        // A barra de baixo fica por cima do menu; o menu pára logo acima dela.
+        FrameLayout.LayoutParams op = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        op.setMargins(dp(32), 0, dp(32), dp(28));
+        f.addView(buildOsd(), op);
+        osd.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int bottom = v.getHeight() + dp(36);
+            if (panel.getPaddingBottom() != bottom) panel.setPadding(0, 0, 0, bottom);
+        });
         return f;
     }
 
+    /** Menu da tela cheia: categorias à esquerda, canais ao lado, tudo meio transparente sobre o vídeo. */
     private View buildPanel() {
         LinearLayout p = new LinearLayout(this);
-        p.setOrientation(LinearLayout.VERTICAL);
-        p.setBackgroundColor(0xF0070E1C);
-        p.setClickable(true);  // engole o toque: não fecha a lista ao tocar nela
-        p.setPadding(dp(12), dp(16), dp(12), dp(8));
-        TextView head = tv("CANAIS", 15, CYAN, true);
-        head.setLetterSpacing(0.1f);
-        head.setPadding(dp(8), 0, 0, dp(10));
-        p.addView(head);
+        p.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xE0081020, 0xCC081020, 0x8C081020}));
+        p.setClickable(true);  // engole o toque: não fecha o menu ao tocar nele
+
+        LinearLayout cats = new LinearLayout(this);
+        cats.setOrientation(LinearLayout.VERTICAL);
+        cats.setPadding(dp(10), dp(16), dp(10), 0);
+        TextView ch = tv("CATEGORIAS", 11, MUTED, true);
+        ch.setLetterSpacing(0.12f);
+        ch.setPadding(dp(10), 0, 0, dp(10));
+        cats.addView(ch);
+        panelCatScroll = new ScrollView(this);
+        panelCatScroll.setVerticalScrollBarEnabled(false);
+        panelCats = new LinearLayout(this);
+        panelCats.setOrientation(LinearLayout.VERTICAL);
+        panelCatScroll.addView(panelCats, new ViewGroup.LayoutParams(-1, -2));
+        cats.addView(panelCatScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        p.addView(cats, new LinearLayout.LayoutParams(dp(CATS), -1));
+
+        View line = new View(this);
+        line.setBackgroundColor(0x14FFFFFF);
+        p.addView(line, new LinearLayout.LayoutParams(dp(1), -1));
+
+        LinearLayout chans = new LinearLayout(this);
+        chans.setOrientation(LinearLayout.VERTICAL);
+        chans.setPadding(dp(12), dp(16), dp(10), 0);
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(6), 0, dp(6), dp(10));
+        panelTitle = tv("", 18, Color.WHITE, true);
+        panelTitle.setSingleLine();
+        panelTitle.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(panelTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        panelCount = tv("", 12, MUTED, true);
+        head.addView(panelCount);
+        chans.addView(head);
         padapter = new PanelAdapter();
         plist = new RecyclerView(this);
         plm = new LinearLayoutManager(this);
         plist.setLayoutManager(plm);
         plist.setAdapter(padapter);
         plist.setItemAnimator(null);
-        p.addView(plist, new LinearLayout.LayoutParams(-1, 0, 1));
+        chans.addView(plist, new LinearLayout.LayoutParams(-1, 0, 1));
+        p.addView(chans, new LinearLayout.LayoutParams(0, -1, 1));
         return p;
+    }
+
+    /** Uma linha da coluna de categorias do menu; key null = todos os canais. */
+    private void addPanelCat(String key, String name, int n) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), 0, dp(10), 0);
+        row.setFocusable(true);
+        TextView t = tv(name, 14, Color.WHITE, true);
+        t.setSingleLine();
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(tv(String.valueOf(n), 11, MUTED, true));
+        row.setOnClickListener(v -> { panelCat = key; styleCats(); loadPanelList(); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
+        lp.bottomMargin = dp(4);
+        panelCats.addView(row, lp);
+        panelCatRows.add(row);
+        panelCatKeys.add(key);
+    }
+
+    private void buildPanelCats() {
+        panelCats.removeAllViews();
+        panelCatRows.clear();
+        panelCatKeys.clear();
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        for (Channel c : all) {
+            Integer n = counts.get(c.group);
+            counts.put(c.group, n == null ? 1 : n + 1);
+        }
+        addPanelCat(null, "Todos", all.size());
+        for (Map.Entry<String, Integer> e : counts.entrySet()) addPanelCat(e.getKey(), e.getKey(), e.getValue());
+        styleCats();
+    }
+
+    /** Rola a coluna de categorias até a categoria escolhida (cada linha tem 44 dp mais 4 dp de espaço). */
+    private void scrollCatsToSelected() {
+        int i = Math.max(0, panelCatKeys.indexOf(panelCat));
+        // Dois post: o primeiro espera as linhas novas serem medidas, senão o ScrollView limita a rolagem a zero.
+        panelCatScroll.post(() -> panelCatScroll.post(() -> panelCatScroll.scrollTo(0, Math.max(0, (i - 1) * dp(48)))));
+    }
+
+    private void styleCats() {
+        for (int i = 0; i < panelCatRows.size(); i++) {
+            boolean on = Objects.equals(panelCatKeys.get(i), panelCat);
+            LinearLayout r = panelCatRows.get(i);
+            r.setBackground(lit(rounded(on ? 0x4D22D3EE : 0, 10, on ? CYAN : 0, on ? 1 : 0), 10));
+            ((TextView) r.getChildAt(0)).setTextColor(on ? Color.WHITE : 0xFFCFE0F5);
+        }
+    }
+
+    /** Refaz a coluna de canais para a categoria escolhida. */
+    private void loadPanelList() {
+        if (panelCat == null) {
+            panelList = all;
+        } else {
+            List<Channel> l = new ArrayList<>();
+            for (Channel c : all) if (panelCat.equals(c.group)) l.add(c);
+            panelList = l;
+        }
+        panelTitle.setText(panelCat == null ? "Todos os canais" : panelCat);
+        panelCount.setText(panelList.size() + " canais");
+        padapter.notifyDataSetChanged();
     }
 
     private void setFullscreen(boolean on) {
@@ -449,21 +558,27 @@ public class MainActivity extends Base {
         }
     }
 
-    /** Mostra ou esconde a lista de canais da lateral (só em tela cheia). */
+    /** Abre ou fecha o menu de canais (só em tela cheia). Aberto, ele traz junto a barra de baixo. */
     private void showPanel(boolean open) {
         if (!full) return;
         panelOpen = open;
+        ui.removeCallbacks(hideOsd);
         if (open) {
-            panelList = shown.contains(current) ? shown : all;
-            padapter.notifyDataSetChanged();
+            bindOsd();
+            osd.setVisibility(View.VISIBLE);
+            panelCat = current == null ? null : current.group;
+            buildPanelCats();
+            loadPanelList();
             final int idx = Math.max(0, panelList.indexOf(current));
-            plm.scrollToPositionWithOffset(idx, dp(160));
+            plm.scrollToPositionWithOffset(idx, dp(4));  // o canal que toca fica no alto da lista
+            scrollCatsToSelected();
             panel.animate().translationX(0).setDuration(150);
             plist.post(() -> {
                 View v = plm.findViewByPosition(idx);
                 (v != null ? v : plist).requestFocus();
             });
         } else {
+            ui.postDelayed(hideOsd, 3000);  // a barra de baixo some 3 segundos depois do menu
             panel.animate().translationX(-dp(PANEL)).setDuration(150);
             plist.clearFocus();
         }
@@ -515,6 +630,8 @@ public class MainActivity extends Base {
     void onPlaylist(List<Channel> r) {
         all.clear();
         all.addAll(r);
+        number.clear();
+        for (int i = 0; i < all.size(); i++) number.put(all.get(i), i + 1);
         tab = 0;
         category = null;
         styleMenu();
@@ -546,14 +663,136 @@ public class MainActivity extends Base {
         player.setMediaItem(MediaItem.fromUri(c.url));
         player.prepare();
         player.play();
-        osd.setText(c.name);
-        osd.setVisibility(View.VISIBLE);
-        ui.removeCallbacks(hideOsd);
-        ui.postDelayed(hideOsd, 3000);
+        showOsd(c);
         setFullscreen(true);
         int a = shown.indexOf(prev), n = shown.indexOf(c);
         if (a >= 0) adapter.notifyItemChanged(a + 1);
         if (n >= 0) adapter.notifyItemChanged(n + 1);
+    }
+
+    /** Barra de baixo da tela cheia: número e nome do canal, programa no ar, horário e progresso. */
+    private LinearLayout buildOsd() {
+        osd = new LinearLayout(this);
+        osd.setOrientation(LinearLayout.VERTICAL);
+        osd.setBackground(rounded(0xE60A1424, 16, CYAN, 1));
+        osd.setPadding(dp(18), dp(14), dp(18), dp(16));
+        osd.setVisibility(View.GONE);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        osdNum = tv("", 16, CYAN, true);
+        osdNum.setGravity(Gravity.CENTER);
+        osdNum.setMinWidth(dp(44));
+        osdNum.setPadding(dp(8), dp(4), dp(8), dp(4));
+        osdNum.setBackground(rounded(0x2422D3EE, 8, CYAN, 1));
+        top.addView(osdNum);
+        osdName = tv("", 18, Color.WHITE, true);
+        osdName.setSingleLine(true);
+        osdName.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
+        np.setMargins(dp(12), 0, dp(12), 0);
+        top.addView(osdName, np);
+        TextView live = tv("AO VIVO", 11, 0xFFFF6B80, true);
+        live.setPadding(dp(10), dp(3), dp(10), dp(3));
+        live.setBackground(rounded(0x38E5334B, 12, RED, 1));
+        top.addView(live);
+        osd.addView(top);
+
+        osdProg = new LinearLayout(this);
+        osdProg.setOrientation(LinearLayout.VERTICAL);
+        osdProg.setBackground(rounded(0x0FFFFFFF, 10, 0x1AFFFFFF, 1));
+        osdProg.setPadding(dp(14), dp(10), dp(14), dp(12));
+        osdProg.setVisibility(View.GONE);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        osdTitle = tv("", 16, Color.WHITE, true);
+        osdTitle.setSingleLine(true);
+        osdTitle.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(osdTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        osdTime = tv("", 13, Color.WHITE, true);
+        osdTime.setPadding(dp(10), dp(3), dp(10), dp(3));
+        osdTime.setBackground(rounded(Color.TRANSPARENT, 12, CYAN, 1));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.setMargins(dp(10), 0, dp(8), 0);
+        row.addView(osdTime, tp);
+        TextView now = tv("NO AR", 11, 0xFF04222A, true);
+        now.setPadding(dp(10), dp(3), dp(10), dp(3));
+        now.setBackground(rounded(CYAN, 12, 0, 0));
+        row.addView(now);
+        osdProg.addView(row);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackground(rounded(0x24FFFFFF, 3, 0, 0));
+        osdFill = new View(this);
+        osdFill.setBackground(rounded(CYAN, 3, 0, 0));
+        osdRest = new View(this);
+        bar.addView(osdFill, new LinearLayout.LayoutParams(0, -1, 0));
+        bar.addView(osdRest, new LinearLayout.LayoutParams(0, -1, 100));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(5));
+        bp.topMargin = dp(10);
+        osdProg.addView(bar, bp);
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
+        pp.topMargin = dp(12);
+        osd.addView(osdProg, pp);
+        return osd;
+    }
+
+    /** Mostra a barra com o nome do canal na hora; o programa entra quando o guia do painel responde. */
+    private void showOsd(Channel c) {
+        curEpg = null;
+        bindOsd();
+        osd.setVisibility(View.VISIBLE);
+        ui.removeCallbacks(hideOsd);
+        ui.postDelayed(hideOsd, 3000);
+        new Thread(() -> {
+            Epg e = null;
+            try {
+                e = Epg.now(c);
+            } catch (Exception ex) {
+                // canal sem guia ou painel lento: a barra fica só com o nome do canal
+            }
+            Epg p = e;
+            if (p != null) runOnUiThread(() -> showProgram(c, p));
+        }).start();
+    }
+
+    /** Põe o número e o nome do canal atual na barra, e o programa se o guia já respondeu. */
+    private void bindOsd() {
+        osdNum.setText(String.valueOf(num(current)));
+        osdName.setText(current.name);
+        if (curEpg == null) osdProg.setVisibility(View.GONE);
+        else fillProgram(curEpg);
+    }
+
+    private void fillProgram(Epg p) {
+        osdTitle.setText(p.title);
+        osdTime.setText(hm(p.start) + " – " + hm(p.stop));
+        long now = System.currentTimeMillis() / 1000;
+        float done = Math.max(0, Math.min(100, (now - p.start) * 100f / (p.stop - p.start)));
+        osdFill.setLayoutParams(new LinearLayout.LayoutParams(0, -1, done));
+        osdRest.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 100 - done));
+        osdProg.setVisibility(View.VISIBLE);
+    }
+
+    private void showProgram(Channel c, Epg p) {
+        if (c != current) return;  // trocou de canal enquanto o guia respondia
+        curEpg = p;
+        if (panelOpen) padapter.notifyItemChanged(panelList.indexOf(c));  // a linha do canal ganha o programa
+        if (osd.getVisibility() != View.VISIBLE) return;
+        fillProgram(p);
+        if (!panelOpen) {
+            ui.removeCallbacks(hideOsd);
+            ui.postDelayed(hideOsd, 3000);  // conta os 3 segundos de novo, já com o programa na tela
+        }
+    }
+
+    private int num(Channel c) {
+        Integer n = number.get(c);
+        return n == null ? 0 : n;
+    }
+
+    /** Hora e minuto (horário do aparelho) de um instante em segundos desde 1970. */
+    private static String hm(long sec) {
+        return new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(sec * 1000));
     }
 
     private void toggleFav(Channel c) {
@@ -700,36 +939,52 @@ public class MainActivity extends Base {
         public PRow onCreateViewHolder(ViewGroup parent, int type) {
             LinearLayout row = new LinearLayout(MainActivity.this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(8), 0, dp(8), 0);
+            row.setPadding(dp(10), 0, dp(10), 0);
             row.setFocusable(true);
-            RecyclerView.LayoutParams rp = new RecyclerView.LayoutParams(-1, dp(56));
-            rp.bottomMargin = dp(4);
+            RecyclerView.LayoutParams rp = new RecyclerView.LayoutParams(-1, dp(60));
+            rp.bottomMargin = dp(6);
             row.setLayoutParams(rp);
-            TextView num = tv("", 13, MUTED, true);
+            TextView num = tv("", 16, CYAN, true);
             num.setGravity(Gravity.CENTER);
-            row.addView(num, new LinearLayout.LayoutParams(dp(40), -2));
+            row.addView(num, new LinearLayout.LayoutParams(dp(46), -2));
             ImageView logo = new ImageView(MainActivity.this);
             logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
             logo.setPadding(dp(3), dp(3), dp(3), dp(3));
-            logo.setBackground(rounded(0xFF0A1428, 8, 0, 0));
-            row.addView(logo, new LinearLayout.LayoutParams(dp(38), dp(38)));
-            TextView name = tv("", 14, Color.WHITE, true);
+            logo.setBackground(rounded(0x33FFFFFF, 8, 0, 0));
+            row.addView(logo, new LinearLayout.LayoutParams(dp(44), dp(36)));
+            LinearLayout text = new LinearLayout(MainActivity.this);
+            text.setOrientation(LinearLayout.VERTICAL);
+            TextView name = tv("", 15, Color.WHITE, true);
             name.setSingleLine();
             name.setEllipsize(TextUtils.TruncateAt.END);
+            text.addView(name);
+            TextView sub = tv("", 12, 0xFFCFE0F5, false);
+            sub.setSingleLine();
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            text.addView(sub);
             LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0, -2, 1);
-            np.setMarginStart(dp(10));
-            row.addView(name, np);
-            return new PRow(row, num, logo, name);
+            np.setMarginStart(dp(12));
+            row.addView(text, np);
+            return new PRow(row, num, logo, name, sub);
         }
 
         @Override
         public void onBindViewHolder(PRow h, int p) {
             Channel c = panelList.get(p);
-            h.num.setText(String.valueOf(p + 1));
-            h.name.setText(c.name);
-            loadLogo(h.logo, c.logo);
             boolean on = c == current;
-            h.itemView.setBackground(lit(rounded(on ? 0x3322D3EE : 0x14FFFFFF, 12, on ? CYAN : 0, on ? 2 : 0), 12));
+            h.num.setText(String.valueOf(num(c)));
+            h.num.setTextColor(on ? Color.WHITE : CYAN);
+            h.name.setText(c.name);
+            // O guia só é pedido para o canal que está tocando: pedir os 3 mil canais pesaria no aparelho.
+            if (on && curEpg != null) {
+                h.sub.setText(curEpg.title + "  ·  " + hm(curEpg.start) + " – " + hm(curEpg.stop));
+                h.sub.setVisibility(View.VISIBLE);
+            } else {
+                h.sub.setVisibility(View.GONE);
+            }
+            loadLogo(h.logo, c.logo);
+            h.itemView.setBackground(lit(on ? gradient(0xFF1AA9C4, 0xFF1B6FB5, 12, CYAN, 2)
+                    : rounded(0x0FFFFFFF, 12, 0, 0), 12));
             h.itemView.setOnClickListener(v -> {
                 showPanel(false);
                 play(c);
@@ -738,14 +993,15 @@ public class MainActivity extends Base {
     }
 
     private static final class PRow extends RecyclerView.ViewHolder {
-        final TextView num, name;
+        final TextView num, name, sub;
         final ImageView logo;
 
-        PRow(View v, TextView num, ImageView logo, TextView name) {
+        PRow(View v, TextView num, ImageView logo, TextView name, TextView sub) {
             super(v);
             this.num = num;
             this.logo = logo;
             this.name = name;
+            this.sub = sub;
         }
     }
 

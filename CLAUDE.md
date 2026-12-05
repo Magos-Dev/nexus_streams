@@ -20,9 +20,17 @@ com o mesmo APK e a mesma tela (MainActivity).
 - TV box "ONE TV": Android 6.0.1 (API 23). É o mais difícil; se roda nele, roda nos outros.
   O usuário também chamou um aparelho de "Android 7.1" (MXQ Pro).
 - Celular com Android 11.
-- Não há adb por rede (porta 5555 recusada) e o emulador do PC não roda (sem aceleração de hardware).
-  Por isso a instalação é manual (pendrive, WhatsApp, Drive) e as quedas aparecem na tela de erro do app
-  (`App` + `CrashActivity`): peça a foto dela.
+- Não há adb por rede nos aparelhos (porta 5555 recusada). A instalação neles é manual (pendrive, WhatsApp,
+  Drive) e as quedas aparecem na tela de erro do app (`App` + `CrashActivity`): peça a foto dela.
+- O emulador do PC funciona desde 04/12/2026 (o recurso "Windows Hypervisor Platform" foi ligado). AVD:
+  `Medium_Phone_API_37.0`. Subir: `"$LOCALAPPDATA/Android/Sdk/emulator/emulator.exe" -avd Medium_Phone_API_37.0
+  -no-snapshot-save -no-audio -gpu swiftshader_indirect`; instalar: `adb install -r
+  app/build/outputs/apk/debug/app-debug.apk`. O usuário já entrou com a conta dele nesse emulador.
+  No Git Bash use `export MSYS_NO_PATHCONV=1` antes de `adb shell` com caminhos como `/sdcard`. O primeiro
+  botão direcional depois de um toque só tira o Android do modo toque (não chega ao app): envie uma seta
+  qualquer antes de testar o controle remoto. `uiautomator dump` mostra os textos e as posições da tela.
+- O decodificador `c2.goldfish.*` do emulador falha com os canais ao vivo. `Base.newPlayer()` o ignora
+  (num aparelho de verdade ele não existe), e o emulador usa o decodificador por software.
 
 ## Painel IPTV
 
@@ -44,6 +52,8 @@ com o mesmo APK e a mesma tela (MainActivity).
   leve: buffer com teto de 16 MB), `loadLogo` (Glide), cores, ajudantes `tv()`, `rounded()`, `gradient()`, `dp()`,
   abas do menu (`TABS`, `matchesTab`) e favoritos.
 - `M3u`: leitura dos canais (Xtream e M3U). `Channel`: dados de um canal.
+- `Epg`: programa no ar de um canal, pelo `get_short_epg` do painel (título em base64, horários em segundos).
+  Monta a chamada a partir da URL do canal (`base/usuario/senha/id`); canal de M3U comum não tem guia.
 - `Updater`: atualização pelo GitHub (veja abaixo). `BootReceiver`: abre o app ao ligar o aparelho.
 - `App` + `CrashActivity`: tela de erro em processo separado (`:crash`) com o motivo da queda.
 - Recursos em `app/src/main/res`: ícones do menu em VectorDrawable (brancos, pintados no código),
@@ -57,8 +67,19 @@ com o mesmo APK e a mesma tela (MainActivity).
 - Foco: itens têm fundo `lit()` (borda ciana grossa com foco ou mouse em cima) e crescem 5%. O menu abre por
   um `OnGlobalFocusChangeListener`.
 - Clicar num canal abre tela cheia na hora (`setFullscreen`). Na tela cheia: setas cima/baixo ou CH+/CH-
-  trocam de canal; seta esquerda, OK ou MENU abrem a lista lateral; BACK fecha a lista e depois sai.
-  Em celular, tocar na tela abre e fecha a lista.
+  trocam de canal; seta esquerda, OK ou MENU abrem o menu de canais; BACK fecha o menu e depois sai.
+  Em celular, tocar na tela abre e fecha o menu.
+- Menu da tela cheia (`buildPanel`, 510 dp, meio transparente sobre o vídeo): coluna de categorias (grupos de
+  `all`, com contagem) e coluna de canais da categoria. O canal que toca fica em destaque azul, com o programa
+  e o horário. O guia só é pedido para o canal que toca: pedir os 3.350 pesaria nos aparelhos fracos.
+- Barra de baixo (`buildOsd`, `showOsd`, `showProgram`): número, nome, "AO VIVO", programa, horário
+  (hora do aparelho), "NO AR" e barra de progresso. Aparece ao trocar de canal e some em 3 segundos; com o menu
+  aberto ela fica na tela e some 3 segundos depois que o menu fecha. Sem guia, mostra só o nome do canal.
+- O número do canal é a posição dele na lista inteira (`number`), igual na barra e no menu.
+- O menu lateral da tela inicial tem fundo em degradê meio transparente (firme à esquerda, some na borda).
+- O usuário pediu o estilo de um app de referência (vídeo de IPTV: categorias à esquerda, canais ao lado, linha
+  selecionada em destaque, barra de baixo com o programa). Ele aprova desenhos (imagens) antes de eu mexer no
+  app: gere um HTML, tire foto com `msedge --headless --screenshot` e envie.
 - Segurar um canal favorita. Últimos 10 canais ficam salvos (`recent`).
 - Preferências (SharedPreferences "cfg"): `user`, `pass`, `last`, `favs`, `recent`, `upd`.
 
@@ -96,7 +117,8 @@ export JAVA_TOOL_OPTIONS="-Djdk.net.unixdomain.tmpdir=C:/Windows/Temp"   # sem i
    Checa no máximo 1 vez por hora. O cliente sempre confirma a instalação com um toque.
 6. O nome do arquivo na release tem de ser exatamente `NexusStream.apk`.
 
-Estado: release 1 (tag v1) publicada. O atualizador ainda não foi testado num aparelho (precisa de uma v2).
+Estado: release 2 (tag v2) publicada em 04/12/2026 (barra de programa e menu novo). O atualizador ainda não foi
+testado num aparelho de verdade: a v1 instalada deve oferecer "Nova versão disponível" ao abrir.
 
 ## Armadilhas já encontradas (não repita)
 
@@ -121,5 +143,6 @@ O usuário mandou fotos de um app de referência (estilo IBO Player) e quer algo
   categorias com cartões grandes ("Jogos do dia", "Netflix", "4K", "Legendados").
 - TV ao Vivo com 3 colunas: categorias, canais com número e logo, e painel com o programa atual (EPG).
 - Isso precisa de dados que o app não carrega: filmes e séries (VOD, endpoints `get_vod_streams` e
-  `get_series` do painel) e guia de programação (`get_short_epg`). Só os "Últimos canais" foram feitos.
+  `get_series` do painel) e guia de programação (`get_short_epg`). Foram feitos os "Últimos canais" e o guia do
+  canal que está tocando (barra de baixo). O guia de todos os canais na lista ainda não existe.
 - Outras ideias: instalação silenciosa não existe sem root; versão "device owner" não foi pedida.

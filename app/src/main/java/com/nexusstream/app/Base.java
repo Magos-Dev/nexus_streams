@@ -19,6 +19,8 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
@@ -33,6 +35,7 @@ import java.net.SocketTimeoutException;
 import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.text.Normalizer;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -197,7 +200,17 @@ abstract class Base extends Activity {
 
     /** Player mais leve: buffer menor (pouca RAM) e troca de decodificador se o de hardware falhar. */
     ExoPlayer newPlayer() {
-        DefaultRenderersFactory rf = new DefaultRenderersFactory(this).setEnableDecoderFallback(true);
+        // O decodificador "c2.goldfish" só existe no emulador do Android Studio e falha com MPEG-TS ao vivo.
+        // Sem ele o emulador usa o decodificador por software; num aparelho de verdade nada muda.
+        MediaCodecSelector noEmulatorCodec = (mime, secure, tunneling) -> {
+            List<MediaCodecInfo> ok = new ArrayList<>();
+            for (MediaCodecInfo i : MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)) {
+                if (!i.name.startsWith("c2.goldfish")) ok.add(i);
+            }
+            return ok;
+        };
+        DefaultRenderersFactory rf = new DefaultRenderersFactory(this).setEnableDecoderFallback(true)
+                .setMediaCodecSelector(noEmulatorCodec);
         DefaultLoadControl lc = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(15000, 30000, 1500, 3000)
                 .setTargetBufferBytes(16 * 1024 * 1024)  // teto de 16 MB: o padrão chega a mais de 100 MB
