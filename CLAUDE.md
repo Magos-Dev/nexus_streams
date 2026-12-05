@@ -134,6 +134,10 @@ testado num aparelho de verdade: a v1 instalada deve oferecer "Nova versão disp
   bug de memória/Glide ficou escondido. Não esconda a lista por orientação.
 - PlayerView com `setUseController(false)` não trata toque: há uma View transparente por cima para isso.
 - TV box costuma dizer que tem tela de toque e que não é TV: não decida a interface por isso. A tela é uma só.
+- Android 6 a 7.1.0 não conhece a raiz ISRG Root X1: o GitHub entrega o APK por um servidor com certificado Let's Encrypt
+  (`release-assets.githubusercontent.com`) e o download cai com "Trust anchor not found". `Updater.tls()` confia no sistema
+  mais a raiz de `res/raw/isrg_root_x1.pem` e segue os redirecionamentos à mão. Aparelho com a v1 ou v2 não consegue se
+  atualizar sozinho: instale a v3 à mão uma vez. O toast de erro do download mostra a causa (classe e mensagem).
 - Mensagens de erro de rede viram português em `Base.friendly()`; erro de login vira "usuário ou senha inválidos".
 
 ## Ideias que o usuário mostrou e ainda não existem

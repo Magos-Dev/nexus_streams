@@ -9,8 +9,19 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.security.KeyStore;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 /** Atualização pelo GitHub: a release mais recente (tag "v<versionName>", ex.: v2) traz o arquivo NexusStream.apk. */
 final class Updater {
@@ -38,14 +49,59 @@ final class Updater {
         }
     }
 
+    /**
+     * Confiança do sistema + ISRG Root X1. O GitHub entrega o APK por um servidor com certificado Let's Encrypt,
+     * e o Android 6 a 7.1.0 não conhece essa raiz: sem isto o download cai com "Trust anchor not found".
+     */
+    private static SSLSocketFactory tls(Context ctx) throws Exception {
+        CertificateFactory cf = CertificateFactory.getInstance("X.509");
+        KeyStore ks = KeyStore.getInstance(KeyStore.getDefaultType());
+        ks.load(null, null);
+        try (InputStream in = ctx.getResources().openRawResource(R.raw.isrg_root_x1)) {
+            ks.setCertificateEntry("isrg", cf.generateCertificate(in));
+        }
+        X509TrustManager sys = trust(null), extra = trust(ks);
+        X509TrustManager both = new X509TrustManager() {
+            @Override public void checkClientTrusted(X509Certificate[] c, String t) throws CertificateException {
+                sys.checkClientTrusted(c, t);
+            }
+            @Override public void checkServerTrusted(X509Certificate[] c, String t) throws CertificateException {
+                try { sys.checkServerTrusted(c, t); } catch (CertificateException e) { extra.checkServerTrusted(c, t); }
+            }
+            @Override public X509Certificate[] getAcceptedIssuers() { return sys.getAcceptedIssuers(); }
+        };
+        SSLContext sc = SSLContext.getInstance("TLS");
+        sc.init(null, new TrustManager[]{both}, null);
+        return sc.getSocketFactory();
+    }
+
+    private static X509TrustManager trust(KeyStore ks) throws Exception {
+        TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        tmf.init(ks);
+        for (TrustManager t : tmf.getTrustManagers()) if (t instanceof X509TrustManager) return (X509TrustManager) t;
+        throw new IllegalStateException("sem TrustManager");
+    }
+
     /** Baixa o APK da release para a pasta de cache. Falha se o arquivo vier incompleto. */
-    static File download(Context ctx, int version, Progress p) throws IOException {
+    static File download(Context ctx, int version, Progress p) throws Exception {
         File f = new File(ctx.getCacheDir(), "update/NexusStream.apk");
         f.getParentFile().mkdirs();
-        HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/releases/download/v" + version
-                + "/NexusStream.apk").openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(30000);
+        SSLSocketFactory tls = tls(ctx);
+        String url = BASE + "/releases/download/v" + version + "/NexusStream.apk";
+        HttpURLConnection c = null;
+        // Segue os redirecionamentos à mão para cada conexão usar a nossa confiança (github.com -> servidor de arquivos).
+        for (int hop = 0; hop < 6; hop++) {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            if (c instanceof HttpsURLConnection) ((HttpsURLConnection) c).setSSLSocketFactory(tls);
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            int code = c.getResponseCode();
+            String loc = c.getHeaderField("Location");
+            if (code / 100 != 3 || loc == null) break;
+            url = new URL(new URL(url), loc).toString();
+            c.disconnect();
+        }
         try {
             if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
             int total = c.getContentLength(), done = 0, last = -1;

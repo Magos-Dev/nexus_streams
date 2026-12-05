@@ -1108,7 +1108,8 @@ public class MainActivity extends Base {
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     d.dismiss();
-                    toast("Erro: não foi possível baixar a atualização");
+                    String why = e.getClass().getSimpleName() + ": " + e.getMessage();
+                    toast("Erro ao baixar a atualização (" + (why.length() > 90 ? why.substring(0, 90) : why) + ")");
                 });
             }
         }).start();
